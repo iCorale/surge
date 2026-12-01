@@ -568,6 +568,7 @@ function httpGet(url, headers) {
       resolve({
         error: error || '',
         status: response && response.status,
+        headers: response && response.headers,
         text: typeof data === 'string' ? data : ''
       })
     })
@@ -578,6 +579,13 @@ function fetchFailed(res) {
   if (!res || res.error) return true
   if (typeof res.status === 'number' && (res.status < 200 || res.status >= 300)) return true
   return !res.text
+}
+
+function listingFailure(res) {
+  if (!res || !Number.isInteger(res.status) || res.status < 400 || res.status > 599) return null
+  const headers = res.headers || {}
+  const key = Object.keys(headers).find((name) => name.toLowerCase() === 'retry-after')
+  return { status: res.status, retryAfter: key && headers[key] }
 }
 
 const SEARCH_END = 'rm:end'
@@ -603,7 +611,7 @@ async function searchBatch(target, after) {
     Accept: PARTIAL,
     'User-Agent': userAgent()
   })
-  if (fetchFailed(fetched)) return null
+  if (fetchFailed(fetched)) return listingFailure(fetched)
   const posts = parseSearchPosts(fetched.text)
   if (!posts) return null
   rememberSearchCursors(target, posts, nextSearchCursor(fetched.text, cursor))
@@ -616,7 +624,7 @@ async function postsFrom(target, after) {
     Accept: PARTIAL,
     'User-Agent': userAgent()
   })
-  if (fetchFailed(fetched)) return null
+  if (fetchFailed(fetched)) return listingFailure(fetched)
   return parsePosts(fetched.text)
 }
 
@@ -763,7 +771,7 @@ async function listingFor(appUrl) {
   let after = target.after
   for (let page = 0; page < MAX_PAGES && children.length < PAGE_TARGET; page++) {
     const batch = await postsFrom(target, after)
-    if (batch == null) return children.length ? { data: { children: children } } : null
+    if (!Array.isArray(batch)) return children.length ? { data: { children: children } } : batch
     if (!batch.length) break
     const before = children.length
     for (let i = 0; i < batch.length; i++) {
@@ -880,13 +888,14 @@ function nsfwNamesFromHtml(html) {
   return names
 }
 
-function jsonResponse(status, body) {
+function jsonResponse(status, body, retryAfter) {
   $done({
     response: {
       status,
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
-        'Access-Control-Allow-Origin': '*'
+        'Access-Control-Allow-Origin': '*',
+        ...(retryAfter ? { 'Retry-After': retryAfter } : {})
       },
       body
     }
@@ -972,8 +981,9 @@ if (header('X-RM-Direct') === '1') {
   listingFor(appUrl)
     .then((body) => {
       if (!body || !body.data || !Array.isArray(body.data.children)) {
-        console.log('reddit-matrix failed ' + appUrl)
-        jsonResponse(502, JSON.stringify({ error: true }))
+        const status = (body && body.status) || 502
+        console.log('reddit-matrix failed ' + status + ' ' + appUrl)
+        jsonResponse(status, JSON.stringify({ error: true }), body && body.retryAfter)
         return
       }
       const count = body.data.children.length
