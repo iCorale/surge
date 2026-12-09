@@ -410,7 +410,6 @@ function parseSearchPosts(html) {
 
 const PARTIAL = 'text/vnd.reddit.partial+html, text/html'
 const PAGE_TARGET = 50
-const MAX_PAGES = 4
 function encodeBase64(value) {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
   let out = ''
@@ -616,7 +615,7 @@ async function searchBatch(target, after) {
   if (isCaptcha(fetched.text)) return null
   if (isAgeGate(fetched.text)) return { status: 403 }
   const posts = parseSearchPosts(fetched.text)
-  if (!posts) return null
+  if (posts == null) return null
   rememberSearchCursors(target, posts, nextSearchCursor(fetched.text, cursor))
   return posts
 }
@@ -854,33 +853,10 @@ async function oneRedgifsPoster(appUrl) {
 async function listingFor(appUrl) {
   const target = feedUrlFromAppUrl(appUrl)
   if (!target) return null
-
-  const children = []
-  const seen = {}
-  let after = target.after
-  for (let page = 0; page < MAX_PAGES && children.length < PAGE_TARGET; page++) {
-    const batch = await postsFrom(target, after)
-    if (!Array.isArray(batch)) return children.length ? { data: { children: children } } : batch
-    if (!batch.length) break
-    const before = children.length
-    for (let i = 0; i < batch.length; i++) {
-      if (target.kind !== 'search' && children.length >= PAGE_TARGET) break
-      const name = batch[i] && batch[i].data && batch[i].data.name
-      if (!name || seen[name]) continue
-      seen[name] = true
-      children.push(batch[i])
-    }
-    if (children.length === before) break
-    if (children.length >= PAGE_TARGET) break
-    if (target.kind === 'search') {
-      const last = batch[batch.length - 1] && batch[batch.length - 1].data && batch[batch.length - 1].data.name
-      if (last) after = last
-    } else {
-      after = children[children.length - 1].data.name
-    }
-  }
-  if (!children.length) return { data: { children: [] } }
-  return { data: { children: children } }
+  // One partial is one page. The grid asks for the next page itself.
+  const batch = await postsFrom(target, target.after)
+  if (!Array.isArray(batch)) return batch
+  return { data: { children: batch } }
 }
 
 const NSFW_LIST_URL = 'https://theporndude.com/best-nsfw-reddit-sites'
