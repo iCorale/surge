@@ -968,60 +968,6 @@ function relatedNamesFromHtml(html, current) {
     }
     add(found)
   }
-  const menu =
-    /<faceplate-tracker\b[^>]*\bsource="community_menu"[^>]*>[\s\S]*?<\/faceplate-tracker>/gi
-  while ((match = menu.exec(html))) {
-    const href = /href="([^"]+)"/i.exec(match[0])
-    if (href) add(subredditLinkName(href[1]))
-  }
-  return names
-}
-
-function relatedWikiUrls(html) {
-  const urls = []
-  const seen = {}
-  const menu =
-    /<faceplate-tracker\b[^>]*\bsource="community_menu"[^>]*>[\s\S]*?<\/faceplate-tracker>/gi
-  let match
-  while ((match = menu.exec(html))) {
-    const hrefMatch = /href="([^"]+)"/i.exec(match[0])
-    if (!hrefMatch) continue
-    const href = hrefMatch[1].replace(/&amp;/g, '&').trim()
-    const label = (match[0].match(/i18n-translatable-text">([^<]{0,80})/) || [])[1] || ''
-    const blob = (label + ' ' + href).toLowerCase()
-    if (!/related|friend|sister/.test(blob) || !/\/(?:wiki|w)\//i.test(href)) continue
-    const url = href.indexOf('/') === 0 ? 'https://www.reddit.com' + href : href
-    if (url.indexOf('https://www.reddit.com/') !== 0 || seen[url]) continue
-    seen[url] = true
-    urls.push(url)
-    if (urls.length >= 2) break
-  }
-  return urls
-}
-
-function relatedNamesFromWiki(html, current) {
-  const start = html.indexOf('wiki-content')
-  if (start < 0) return []
-  let end = html.length
-  const closers = ['</body>', '<reddit-footer', 'id="footer"', '<footer']
-  for (let i = 0; i < closers.length; i++) {
-    const at = html.indexOf(closers[i], start)
-    if (at > start && at < end) end = at
-  }
-  const names = []
-  const seen = {}
-  const currentKey = String(current || '').toLowerCase()
-  const article = html.slice(start, end)
-  const re = /href="([^"]+)"/gi
-  let match
-  while ((match = re.exec(article))) {
-    const found = subredditLinkName(match[1])
-    if (!found) continue
-    const key = found.toLowerCase()
-    if (key === currentKey || seen[key] || minorNamed(found)) continue
-    seen[key] = true
-    names.push(found)
-  }
   return names
 }
 
@@ -1104,27 +1050,13 @@ if (header('X-RM-Direct') === '1') {
     encodeURIComponent(relatedName) +
     '&refresh=1'
   fetchRelatedPage(railUrl)
-    .then(async (res) => {
+    .then((res) => {
       if (!relatedName || fetchFailed(res) || railBlocked(res.text)) {
         console.log('reddit-matrix related failed ' + relatedName + ' ' + (res && res.status))
         jsonResponse(502, JSON.stringify({ error: true }))
         return
       }
       const names = relatedNamesFromHtml(res.text, relatedName)
-      const seen = {}
-      for (let i = 0; i < names.length; i++) seen[names[i].toLowerCase()] = true
-      const wikis = relatedWikiUrls(res.text)
-      for (let i = 0; i < wikis.length; i++) {
-        const page = await fetchRelatedPage(wikis[i], 'text/html')
-        if (fetchFailed(page) || railBlocked(page.text)) continue
-        const extra = relatedNamesFromWiki(page.text, relatedName)
-        for (let j = 0; j < extra.length; j++) {
-          const key = extra[j].toLowerCase()
-          if (seen[key]) continue
-          seen[key] = true
-          names.push(extra[j])
-        }
-      }
       console.log(
         'reddit-matrix related ' + relatedName + ' ' + names.length + (names.length ? ' first ' + names[0] : '')
       )
