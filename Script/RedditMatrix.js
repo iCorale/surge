@@ -674,7 +674,12 @@ function captureBrowserSession(url) {
     if (ua && ua.length > 40 && /AppleWebKit|Chrome|Firefox|Safari\//.test(ua)) {
       $persistentStore.write(ua, SESSION_UA_KEY)
     }
-    console.log(ok ? 'reddit-matrix session saved' : 'reddit-matrix session save failed')
+    if (ok) {
+      console.log('reddit-matrix session saved')
+      $notification.post('Reddit Matrix', '已记下网页登录', '之后打开版块会使用这个会话')
+    } else {
+      console.log('reddit-matrix session save failed')
+    }
   }
   return true
 }
