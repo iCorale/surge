@@ -205,9 +205,13 @@ function searchMeta(slice) {
 }
 
 function parsePosts(html) {
-  if (!html || /Prove your humanity|g-recaptcha|blocked by network security/i.test(html)) return null
-  // Past the last post Reddit still answers 200 with a bare partial (loaders, no posts): the list has ended.
-  if (!html.includes('<shreddit-post')) return /<faceplate-|<ac-track|<ac-publish/i.test(html) ? [] : null
+  if (!html || isCaptcha(html)) return null
+  // A first-page shell with only SubredditFeedPage is the age gate, not the end of the list.
+  // Past the last post Reddit still answers 200 with a bare partial (loaders, no posts).
+  if (!html.includes('<shreddit-post')) {
+    if (isAgeGate(html)) return null
+    return /<faceplate-|<ac-track|<ac-publish/i.test(html) ? [] : null
+  }
 
   const children = []
   const seen = new Set()
@@ -607,11 +611,10 @@ async function searchBatch(target, after) {
     if (saved === SEARCH_END) return []
     cursor = saved
   }
-  const fetched = await httpGet(searchPageUrl(target, cursor), {
-    Accept: PARTIAL,
-    'User-Agent': userAgent()
-  })
+  const fetched = await fetchListing(searchPageUrl(target, cursor))
   if (fetchFailed(fetched)) return listingFailure(fetched)
+  if (isCaptcha(fetched.text)) return null
+  if (isAgeGate(fetched.text)) return { status: 403 }
   const posts = parseSearchPosts(fetched.text)
   if (!posts) return null
   rememberSearchCursors(target, posts, nextSearchCursor(fetched.text, cursor))
@@ -620,12 +623,93 @@ async function searchBatch(target, after) {
 
 async function postsFrom(target, after) {
   if (target.kind === 'search') return searchBatch(target, after)
-  const fetched = await httpGet(feedUrlFor(target, after), {
-    Accept: PARTIAL,
-    'User-Agent': userAgent()
-  })
+  const fetched = await fetchListing(feedUrlFor(target, after))
   if (fetchFailed(fetched)) return listingFailure(fetched)
+  if (isCaptcha(fetched.text)) return null
+  if (isAgeGate(fetched.text)) return { status: 403 }
   return parsePosts(fetched.text)
+}
+
+const SESSION_KEY = 'rm.web.session'
+const SESSION_UA_KEY = 'rm.web.ua'
+let listingUsedSession = false
+
+function cookieValue(cookieHeader, name) {
+  const parts = String(cookieHeader || '').split(';')
+  const prefix = name + '='
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i].replace(/^\s+/, '')
+    if (part.indexOf(prefix) === 0) return part.slice(prefix.length)
+  }
+  return ''
+}
+
+// The account's mature-content preference rides on the login session.
+// Do not add over18=1; that cookie alone is answered with a captcha.
+function sessionCookie(cookieHeader) {
+  const session = cookieValue(cookieHeader, 'reddit_session')
+  if (!session) return ''
+  const parts = ['reddit_session=' + session]
+  const token = cookieValue(cookieHeader, 'token_v2')
+  if (token) parts.push('token_v2=' + token)
+  return parts.join('; ')
+}
+
+function loadSession() {
+  const cookie = $persistentStore.read(SESSION_KEY) || ''
+  if (cookie.indexOf('reddit_session=') !== 0) return null
+  return { cookie: cookie, ua: $persistentStore.read(SESSION_UA_KEY) || '' }
+}
+
+function captureBrowserSession(url) {
+  if (argument.indexOf('http') === 0) return false
+  if (!url || url.indexOf('https://www.reddit.com/') !== 0) return false
+  if (/\.json(?:$|\?)/i.test(url) || isPoster(url) || isNsfwDirectory(url)) return false
+  const built = sessionCookie(header('Cookie'))
+  if (!built) return false
+  const prev = $persistentStore.read(SESSION_KEY) || ''
+  if (prev !== built) {
+    const ok = $persistentStore.write(built, SESSION_KEY)
+    const ua = header('User-Agent')
+    if (ua && ua.length > 40 && /AppleWebKit|Chrome|Firefox|Safari\//.test(ua)) {
+      $persistentStore.write(ua, SESSION_UA_KEY)
+    }
+    console.log(ok ? 'reddit-matrix session saved' : 'reddit-matrix session save failed')
+  }
+  return true
+}
+
+function isCaptcha(text) {
+  return /Prove your humanity|g-recaptcha|blocked by network security/i.test(text || '')
+}
+
+function isAgeGate(text) {
+  return !!text && text.indexOf('<shreddit-post') === -1 && text.indexOf('SubredditFeedPage_') !== -1
+}
+
+async function fetchFeed(url, session) {
+  const headers = {
+    'X-RM-Direct': '1',
+    Accept: PARTIAL,
+    'User-Agent': (session && session.ua) || userAgent()
+  }
+  if (session && session.cookie) headers.Cookie = session.cookie
+  const fetched = await httpGet(url, headers)
+  fetched.usedSession = !!(session && session.cookie)
+  return fetched
+}
+
+async function fetchListing(url) {
+  listingUsedSession = false
+  const session = loadSession()
+  let fetched = await fetchFeed(url, session)
+  if (session && (fetchFailed(fetched) || isCaptcha(fetched.text))) {
+    if (isCaptcha(fetched.text)) console.log('reddit-matrix session challenged')
+    fetched = await fetchFeed(url, null)
+  } else if (fetched && fetched.usedSession && !isAgeGate(fetched.text)) {
+    listingUsedSession = true
+  }
+  return fetched
 }
 
 function userAgent() {
@@ -906,6 +990,8 @@ const argument = typeof $argument === 'string' ? $argument : ''
 const appUrl = argument.indexOf('http') === 0 ? argument : $request && $request.url
 if (header('X-RM-Direct') === '1') {
   $done({})
+} else if (captureBrowserSession(appUrl)) {
+  $done({})
 } else if (argument.indexOf('http') !== 0 && !fromMatrix()) {
   $done({})
 } else if (isPoster(appUrl)) {
@@ -993,6 +1079,7 @@ if (header('X-RM-Direct') === '1') {
           count +
           ' bytes ' +
           text.length +
+          (listingUsedSession ? ' session' : '') +
           (count ? ' first ' + body.data.children[0].data.name : ' empty')
       )
       jsonResponse(200, text)
