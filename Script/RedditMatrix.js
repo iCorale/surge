@@ -217,7 +217,7 @@ function parsePosts(html) {
   const children = []
   let malformed = false
   const seen = new Set()
-  for (const part of html.split(/<shreddit-post(?=[\s>])/).slice(1)) {
+  for (const part of html.split(/<shreddit-post(?=[\s>]|$)/).slice(1)) {
     const split = splitTag(part)
     if (!split) { malformed = true; continue }
     const tag = split.tag
@@ -338,6 +338,8 @@ function parseSearchPosts(html) {
   if (!html || /Prove your humanity|g-recaptcha|blocked by network security/i.test(html)) return null
   // An error document or a cut-off tracker is not proof that the search ended.
   if (!/data-thingid="t3_/i.test(html)) {
+    // A loader may precede a tracker whose attributes never arrived.
+    if (html.lastIndexOf('<search-telemetry-tracker') > html.lastIndexOf('</search-telemetry-tracker>')) return null
     if (/<(?:html|body)\b|SubredditFeedPage_/i.test(html)) return null
     return /<(?:faceplate-[\w-]+|ac-track|ac-publish|shreddit-search-[\w-]+)\b[^>]*>|\b(?:no-results|search-empty-state)\b/i.test(html) ? [] : null
   }
