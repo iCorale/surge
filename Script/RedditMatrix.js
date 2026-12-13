@@ -204,12 +204,12 @@ function searchMeta(slice) {
   }
 }
 
-function parsePosts(html) {
+function parsePosts(html, after) {
   if (!html || isCaptcha(html)) return null
   // A first-page shell with only SubredditFeedPage is the age gate, not the end of the list.
   // Past the last post Reddit still answers 200 with a bare partial (loaders, no posts).
   if (!html.includes('<shreddit-post')) {
-    if (isAgeGate(html)) return null
+    if (isAgeGate(html, after)) return null
     if (/<(?:html|body)\b/i.test(html)) return null
     return /<(?:faceplate-[\w-]+|ac-track|ac-publish)\b[^>]*>/i.test(html) ? [] : null
   }
@@ -639,8 +639,8 @@ async function postsFrom(target, after) {
   const fetched = await fetchListing(feedUrlFor(target, after))
   if (fetchFailed(fetched)) return listingFailure(fetched)
   if (isCaptcha(fetched.text)) return null
-  if (isAgeGate(fetched.text)) return { status: 403 }
-  return parsePosts(fetched.text)
+  if (isAgeGate(fetched.text, after)) return { status: 403 }
+  return parsePosts(fetched.text, after)
 }
 
 const SESSION_KEY = 'rm.web.session'
@@ -701,8 +701,20 @@ function isCaptcha(text) {
   return /Prove your humanity|g-recaptcha|blocked by network security/i.test(text || '')
 }
 
-function isAgeGate(text) {
-  return !!text && text.indexOf('<shreddit-post') === -1 && text.indexOf('SubredditFeedPage_') !== -1
+function isAgeGate(text, after) {
+  if (!text || text.includes('<shreddit-post') || !text.includes('SubredditFeedPage_')) return false
+  // Reddit also sends this loader after the last post of a public feed.
+  // Only a successful continuation partial confirms an empty page here.
+  if (after && !/<(?:html|body)\b/i.test(text)) {
+    for (const tag of text.match(/<ac-track\b[^>]*>/gi) || []) {
+      if (attr(tag, 'san') !== 'feed|scroll|end') continue
+      try {
+        const context = JSON.parse(attr(tag, 'data-faceplate-tracking-context'))
+        if (context.action_info && context.action_info.success === true) return false
+      } catch { /* Incomplete tracking data cannot confirm success. */ }
+    }
+  }
+  return true
 }
 
 async function fetchFeed(url, session, accept) {
