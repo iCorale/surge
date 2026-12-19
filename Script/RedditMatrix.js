@@ -841,7 +841,9 @@ async function posterForSlug(slug, token) {
   })
   if (requestDropped(res)) return { dropped: true, poster: '' }
   if (res.status === 401) return { unauthorized: true, poster: '' }
-  if (res.status < 200 || res.status >= 300) return { poster: '' }
+  if (res.status === 404 || res.status === 410) return { gone: true, poster: '' }
+  // Rate limits and server errors are temporary. The app retries a 502.
+  if (res.status < 200 || res.status >= 300) return { failed: res.status, poster: '' }
   let json = null
   try {
     json = JSON.parse(res.text)
@@ -873,6 +875,11 @@ async function oneRedgifsPoster(appUrl) {
     result = await posterForSlug(slug, token)
   }
   if (result.dropped || result.unauthorized) return null
+  if (result.failed) {
+    console.log('reddit-matrix poster upstream ' + result.failed + ' ' + slug)
+    return null
+  }
+  if (result.gone) return { gone: true }
   return { url: result.poster || '', video: result.video || '' }
 }
 
@@ -1031,6 +1038,11 @@ if (header('X-RM-Direct') === '1') {
       if (!body) {
         console.log('reddit-matrix poster failed ' + slug)
         jsonResponse(502, JSON.stringify({ error: true }))
+        return
+      }
+      if (body.gone) {
+        console.log('reddit-matrix poster gone ' + slug)
+        jsonResponse(404, JSON.stringify({ error: 'gone' }))
         return
       }
       console.log(
