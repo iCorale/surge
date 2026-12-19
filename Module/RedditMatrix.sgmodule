@@ -1,5 +1,5 @@
 #!name=Reddit Matrix
-#!desc=让 Reddit Matrix 读取公开版块、版块内搜索，以及首页的 NSFW 版块名单。浏览 www.reddit.com 时记下网页登录会话，供后续列表使用。只替换来自 icorale.github.io、本机和局域网开发地址的请求。
+#!desc=让 Reddit Matrix 读取公开版块、版块内搜索，以及首页的 NSFW 版块名单。浏览 www.reddit.com 时记下网页登录会话，供后续列表使用。只替换来自 icorale.github.io、本机和局域网开发地址的请求。i.redd.it 的原图允许网页读取文件，用于大图分块解码。
 
 [Script]
 reddit-matrix = type=http-request,pattern=^https://www\.reddit\.com/r/[^/]+/(best|hot|new|top|rising|search|related)\.json,requires-body=0,timeout=60,script-path=https://raw.githubusercontent.com/iCorale/surge/main/Script/RedditMatrix.js,script-update-interval=0
@@ -7,5 +7,9 @@ reddit-matrix-session = type=http-request,pattern=^https://www\.reddit\.com/(?:(
 reddit-matrix-poster = type=http-request,pattern=^https://www\.reddit\.com/svc/rm/redgifs-poster\.json,requires-body=0,timeout=30,script-path=https://raw.githubusercontent.com/iCorale/surge/main/Script/RedditMatrix.js,script-update-interval=0
 reddit-matrix-nsfw = type=http-request,pattern=^https://theporndude\.com/best-nsfw-reddit-sites,requires-body=0,timeout=30,script-path=https://raw.githubusercontent.com/iCorale/surge/main/Script/RedditMatrix.js,script-update-interval=0
 
+[Header Rewrite]
+http-response ^https://i\.redd\.it/ header-del Access-Control-Allow-Origin
+http-response ^https://i\.redd\.it/ header-add Access-Control-Allow-Origin *
+
 [MITM]
-hostname = %APPEND% www.reddit.com, theporndude.com
+hostname = %APPEND% www.reddit.com, theporndude.com, i.redd.it
