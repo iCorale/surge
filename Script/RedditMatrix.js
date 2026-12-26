@@ -887,7 +887,7 @@ async function listingFor(appUrl) {
 const DIRECTORY_URL = 'https://theporndude.com/best-nsfw-reddit-sites'
 
 function isDirectory(appUrl) {
-  return /^https:\/\/theporndude\.com\/best-nsfw-reddit-sites\/?(\?|$)/i.test(appUrl || '')
+  return /^https:\/\/redditmetrix\.com\/discover\.json(?:\?|$)/i.test(appUrl || '')
 }
 
 function minorNamed(name) {
