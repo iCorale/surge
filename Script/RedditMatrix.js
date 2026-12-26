@@ -235,7 +235,6 @@ function parsePosts(html, after) {
     const closeAt = rest.indexOf('</shreddit-post>')
     const body = closeAt > 0 ? rest.slice(0, closeAt) : rest
     const images = type === 'gallery' ? galleryImages(tag + body) : imageFiles(tag + body)
-    const nsfw = /\bnsfw\b/i.test(tag)
     const slug = redgifsSlug(tag + body)
     const meta = feedMeta(tag)
 
@@ -258,7 +257,6 @@ function parsePosts(html, after) {
           title,
           url: images[0].url,
           is_self: false,
-          over_18: nsfw,
           is_gallery: true,
           gallery_data: { items: images.map((image) => ({ media_id: image.id })) },
           media_metadata
@@ -273,8 +271,7 @@ function parsePosts(html, after) {
         name,
         title,
         url: 'https://www.redgifs.com/watch/' + slug,
-        is_self: false,
-        over_18: nsfw
+        is_self: false
       }, meta)
       const poster = coverUrl(tag + body)
       if (poster) data.preview = { images: [{ source: { url: poster } }] }
@@ -297,8 +294,7 @@ function parsePosts(html, after) {
       name,
       title,
       url: direct,
-      is_self: false,
-      over_18: nsfw
+      is_self: false
     }, meta)
     const box = boxOfId(tag + body, images[0] ? images[0].id : '')
     if (box) {
@@ -360,7 +356,6 @@ function parseSearchPosts(html) {
           .replace(/\\"/g, '"')
           .replace(/\\u([0-9a-f]{4})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
       : ''
-    const nsfw = /"nsfw"\s*:\s*true/.test(slice.slice(0, 2500))
     const slug = redgifsSlug(slice)
     const images = collectImages(slice)
     const meta = searchMeta(slice)
@@ -371,8 +366,7 @@ function parseSearchPosts(html) {
         name: name,
         title: title,
         url: 'https://www.redgifs.com/watch/' + slug,
-        is_self: false,
-        over_18: nsfw
+        is_self: false
       }, meta)
       if (poster) data.preview = { images: [{ source: { url: poster } }] }
       children.push({ data: data })
@@ -401,7 +395,6 @@ function parseSearchPosts(html) {
           title: title,
           url: direct,
           is_self: false,
-          over_18: nsfw,
           is_gallery: true,
           gallery_data: { items: items },
           media_metadata: media_metadata
@@ -414,8 +407,7 @@ function parseSearchPosts(html) {
         name: name,
         title: title,
         url: direct,
-        is_self: false,
-        over_18: nsfw
+        is_self: false
       }, meta)
     })
   }
