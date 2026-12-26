@@ -669,7 +669,7 @@ function loadSession() {
 function captureBrowserSession(url) {
   if (argument.indexOf('http') === 0) return false
   if (!url || url.indexOf('https://www.reddit.com/') !== 0) return false
-  if (/\.json(?:$|\?)/i.test(url) || isPoster(url) || isNsfwDirectory(url)) return false
+  if (/\.json(?:$|\?)/i.test(url) || isPoster(url) || isDirectory(url)) return false
   const built = sessionCookie(header('Cookie'))
   if (!built) return false
   const prev = $persistentStore.read(SESSION_KEY) || ''
@@ -884,9 +884,9 @@ async function listingFor(appUrl) {
   return { data: { children: batch } }
 }
 
-const NSFW_LIST_URL = 'https://theporndude.com/best-nsfw-reddit-sites'
+const DIRECTORY_URL = 'https://theporndude.com/best-nsfw-reddit-sites'
 
-function isNsfwDirectory(appUrl) {
+function isDirectory(appUrl) {
   return /^https:\/\/theporndude\.com\/best-nsfw-reddit-sites\/?(\?|$)/i.test(appUrl || '')
 }
 
@@ -986,7 +986,7 @@ function railBlocked(html) {
   return !html || /Prove your humanity|g-recaptcha|blocked by network security/i.test(html)
 }
 
-function nsfwNamesFromHtml(html) {
+function directoryNamesFromHtml(html) {
   const names = []
   const seen = {}
   const re = /data-external-link="https?:\/\/(?:www\.)?reddit\.com\/r\/([^"/?#]+)\/?"/gi
@@ -1072,25 +1072,25 @@ if (header('X-RM-Direct') === '1') {
       console.log('reddit-matrix related ' + err)
       jsonResponse(502, JSON.stringify({ error: true }))
     })
-} else if (isNsfwDirectory(appUrl)) {
-  httpGet(NSFW_LIST_URL, { 'X-RM-Direct': '1', Accept: 'text/html' })
+} else if (isDirectory(appUrl)) {
+  httpGet(DIRECTORY_URL, { 'X-RM-Direct': '1', Accept: 'text/html' })
     .then((res) => {
       if (fetchFailed(res)) {
-        console.log('reddit-matrix nsfw failed ' + (res && res.status))
+        console.log('reddit-matrix directory failed ' + (res && res.status))
         jsonResponse(502, JSON.stringify({ error: true }))
         return
       }
-      const names = nsfwNamesFromHtml(res.text)
+      const names = directoryNamesFromHtml(res.text)
       if (!names.length) {
-        console.log('reddit-matrix nsfw empty')
+        console.log('reddit-matrix directory empty')
         jsonResponse(502, JSON.stringify({ error: true }))
         return
       }
-      console.log('reddit-matrix nsfw ' + names.length + ' first ' + names[0])
+      console.log('reddit-matrix directory ' + names.length + ' first ' + names[0])
       jsonResponse(200, JSON.stringify({ names: names }))
     })
     .catch((err) => {
-      console.log('reddit-matrix nsfw ' + err)
+      console.log('reddit-matrix directory ' + err)
       jsonResponse(502, JSON.stringify({ error: true }))
     })
 } else {
