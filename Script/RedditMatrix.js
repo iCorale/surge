@@ -487,6 +487,7 @@ function feedUrlFromAppUrl(appUrl) {
     range: queryParam(match[2], 't')
   }
   if (kind === 'search' && !target.query) return null
+  if (kind === 'search') target.reference = queryParam(match[2], 'rm_page')
   return target
 }
 
@@ -599,6 +600,53 @@ function listingFailure(res) {
 
 const SEARCH_END = 'rm:end'
 
+// Each first page or refresh owns one slot. Deep paging in another search
+// cannot evict it. Recycled slots never resolve an older reference.
+const SEARCH_SLOTS = 64
+const SEARCH_VERSIONS = 8
+
+function searchSlot(target, after) {
+  const match = /^(\d{1,2})\.[a-z0-9]+\.[a-z0-9]+$/.exec(target.reference)
+  if (!match || Number(match[1]) >= SEARCH_SLOTS) return null
+  const slot = Number(match[1])
+  const raw = $persistentStore.read('rms.page.' + slot)
+  if (!raw) return null
+  let pages
+  try {
+    pages = JSON.parse(raw)
+  } catch (err) {
+    return null
+  }
+  if (!Array.isArray(pages)) return null
+  const page = pages.find((item) => item && item.ref === target.reference)
+  if (!page || page.key !== cursorStoreKey(target, '') || typeof page.cursor !== 'string') return null
+  if (!Array.isArray(page.names) || !page.names.includes(after)) return null
+  return { slot, pages, page }
+}
+
+function saveSearchPage(target, after, posts, next) {
+  let slot
+  let pages = []
+  if (after) {
+    // Re-read after the fetch. A cancelled request may finish later than
+    // a retry. Keep both results and the parent that the caller still owns.
+    const saved = searchSlot(target, after)
+    if (!saved) return null
+    slot = saved.slot
+    pages = [saved.page, ...saved.pages.filter((page) => page !== saved.page)]
+  } else {
+    const previous = Number($persistentStore.read('rms.page.last'))
+    slot = Number.isInteger(previous) && previous >= 0 ? (previous + 1) % SEARCH_SLOTS : 0
+    if (!$persistentStore.write(String(slot), 'rms.page.last')) return null
+  }
+  const ref = slot + '.' + Date.now().toString(36) + '.' + Math.random().toString(36).slice(2)
+  // The client can filter a trailing record before choosing its last post.
+  const names = posts.map((post) => post.data.name)
+  pages.unshift({ ref, key: cursorStoreKey(target, ''), names, cursor: next })
+  const value = JSON.stringify(pages.slice(0, SEARCH_VERSIONS))
+  return $persistentStore.write(value, 'rms.page.' + slot) ? ref : null
+}
+
 function rememberSearchCursors(target, posts, next) {
   const value = next || SEARCH_END
   for (let i = 0; i < posts.length; i++) {
@@ -610,7 +658,14 @@ function rememberSearchCursors(target, posts, next) {
 
 async function searchBatch(target, after) {
   let cursor = ''
-  if (after) {
+  if (target.reference) {
+    if (after) {
+      const saved = searchSlot(target, after)
+      if (!saved) return null
+      if (!saved.page.cursor) return []
+      cursor = saved.page.cursor
+    } else if (target.reference !== 'start') return null
+  } else if (after) {
     const saved = $persistentStore.read(cursorStoreKey(target, after)) || ''
     if (!saved) return null
     if (saved === SEARCH_END) return []
@@ -622,7 +677,17 @@ async function searchBatch(target, after) {
   if (isAgeGate(fetched.text)) return { status: 403 }
   const posts = parseSearchPosts(fetched.text)
   if (posts == null) return null
-  rememberSearchCursors(target, posts, nextSearchCursor(fetched.text, cursor))
+  const next = nextSearchCursor(fetched.text, cursor)
+  if (!target.reference) rememberSearchCursors(target, posts, next)
+  else if (posts.length) {
+    // Keep readable posts even when storage fails. "lost" cannot resolve
+    // to a legacy cursor or be mistaken for a successful empty response.
+    try {
+      target.nextReference = saveSearchPage(target, after, posts, next) || 'lost'
+    } catch (err) {
+      target.nextReference = 'lost'
+    }
+  }
   return posts
 }
 
@@ -881,6 +946,7 @@ async function listingFor(appUrl) {
   // One partial is one page. The grid asks for the next page itself.
   const batch = await postsFrom(target, target.after)
   if (!Array.isArray(batch)) return batch
+  if (target.reference) return { data: { children: batch, rm_page: target.nextReference || null } }
   return { data: { children: batch } }
 }
 
