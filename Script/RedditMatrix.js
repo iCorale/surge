@@ -734,7 +734,7 @@ function loadSession() {
 function captureBrowserSession(url) {
   if (argument.indexOf('http') === 0) return false
   if (!url || url.indexOf('https://www.reddit.com/') !== 0) return false
-  if (/\.json(?:$|\?)/i.test(url) || isPoster(url) || isDirectory(url)) return false
+  if (/\.json(?:$|\?)/i.test(url) || isPoster(url)) return false
   const built = sessionCookie(header('Cookie'))
   if (!built) return false
   const prev = $persistentStore.read(SESSION_KEY) || ''
@@ -950,12 +950,6 @@ async function listingFor(appUrl) {
   return { data: { children: batch } }
 }
 
-const DIRECTORY_URL = 'https://theporndude.com/best-nsfw-reddit-sites'
-
-function isDirectory(appUrl) {
-  return /^https:\/\/redditmetrix\.com\/discover\.json(?:\?|$)/i.test(appUrl || '')
-}
-
 function minorNamed(name) {
   const n = String(name).toLowerCase()
   if (n.indexOf('teen') !== -1 && n.indexOf('fifteen') === -1) return true
@@ -1052,21 +1046,6 @@ function railBlocked(html) {
   return !html || /Prove your humanity|g-recaptcha|blocked by network security/i.test(html)
 }
 
-function directoryNamesFromHtml(html) {
-  const names = []
-  const seen = {}
-  const re = /data-external-link="https?:\/\/(?:www\.)?reddit\.com\/r\/([^"/?#]+)\/?"/gi
-  let match
-  while ((match = re.exec(html))) {
-    const name = match[1]
-    if (!name || seen[name] || minorNamed(name)) continue
-    if (!/^[A-Za-z0-9_]+$/.test(name)) continue
-    seen[name] = true
-    names.push(name)
-  }
-  return names
-}
-
 function jsonResponse(status, body, retryAfter) {
   $done({
     response: {
@@ -1136,27 +1115,6 @@ if (header('X-RM-Direct') === '1') {
     })
     .catch((err) => {
       console.log('reddit-matrix related ' + err)
-      jsonResponse(502, JSON.stringify({ error: true }))
-    })
-} else if (isDirectory(appUrl)) {
-  httpGet(DIRECTORY_URL, { 'X-RM-Direct': '1', Accept: 'text/html' })
-    .then((res) => {
-      if (fetchFailed(res)) {
-        console.log('reddit-matrix directory failed ' + (res && res.status))
-        jsonResponse(502, JSON.stringify({ error: true }))
-        return
-      }
-      const names = directoryNamesFromHtml(res.text)
-      if (!names.length) {
-        console.log('reddit-matrix directory empty')
-        jsonResponse(502, JSON.stringify({ error: true }))
-        return
-      }
-      console.log('reddit-matrix directory ' + names.length + ' first ' + names[0])
-      jsonResponse(200, JSON.stringify({ names: names }))
-    })
-    .catch((err) => {
-      console.log('reddit-matrix directory ' + err)
       jsonResponse(502, JSON.stringify({ error: true }))
     })
 } else {

@@ -5,11 +5,10 @@
 reddit-matrix = type=http-request,pattern=^https://www\.reddit\.com/r/[^/]+/(best|hot|new|top|rising|search|related)\.json,requires-body=0,timeout=60,script-path=https://raw.githubusercontent.com/iCorale/surge/main/Script/RedditMatrix.js,script-update-interval=0
 reddit-matrix-session = type=http-request,pattern=^https://www\.reddit\.com/(?:(?:\?[^#]*)?$|r/[A-Za-z0-9_]+/?(?:\?[^#]*)?$|r/[A-Za-z0-9_]+/(?:about|hot|new|top|best|rising)/?(?:\?[^#]*)?$),requires-body=0,timeout=15,script-path=https://raw.githubusercontent.com/iCorale/surge/main/Script/RedditMatrix.js,script-update-interval=0
 reddit-matrix-poster = type=http-request,pattern=^https://www\.reddit\.com/svc/rm/redgifs-poster\.json,requires-body=0,timeout=30,script-path=https://raw.githubusercontent.com/iCorale/surge/main/Script/RedditMatrix.js,script-update-interval=0
-reddit-matrix-directory = type=http-request,pattern=^https://redditmetrix\.com/discover\.json,requires-body=0,timeout=30,script-path=https://raw.githubusercontent.com/iCorale/surge/main/Script/RedditMatrix.js,script-update-interval=0
 
 [Header Rewrite]
 http-response ^https://i\.redd\.it/ header-del Access-Control-Allow-Origin
 http-response ^https://i\.redd\.it/ header-add Access-Control-Allow-Origin *
 
 [MITM]
-hostname = %APPEND% www.reddit.com, redditmetrix.com, i.redd.it
+hostname = %APPEND% www.reddit.com, i.redd.it
